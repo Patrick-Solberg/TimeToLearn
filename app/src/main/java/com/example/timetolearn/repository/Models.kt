@@ -23,3 +23,8 @@ data class ActiveTimer(
     val skillId: Long,
     val startEpochMillis: Long
 )
+
+data class MoveTargetItem(
+    val id: Long?,
+    val name: String
+)

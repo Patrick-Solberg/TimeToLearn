@@ -44,4 +44,18 @@ class TimerRepository(private val context: Context) {
             prefs.remove(startKey)
         }
     }
+
+    suspend fun setActiveTimer(timer: ActiveTimer?) {
+        context.timerDataStore.edit { prefs ->
+            if (timer == null) {
+                prefs[runningKey] = false
+                prefs.remove(skillIdKey)
+                prefs.remove(startKey)
+            } else {
+                prefs[runningKey] = true
+                prefs[skillIdKey] = timer.skillId
+                prefs[startKey] = timer.startEpochMillis
+            }
+        }
+    }
 }

@@ -19,8 +19,17 @@ interface SessionDao {
     @Query("SELECT * FROM sessions WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): SessionEntity?
 
+    @Query("SELECT * FROM sessions ORDER BY id ASC")
+    suspend fun getAll(): List<SessionEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(session: SessionEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(sessions: List<SessionEntity>)
+
+    @Query("DELETE FROM sessions")
+    suspend fun deleteAll()
 
     @Update
     suspend fun update(session: SessionEntity)

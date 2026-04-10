@@ -3,8 +3,11 @@ package com.example.timetolearn.ui
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +30,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
@@ -44,6 +49,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -76,6 +82,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.timetolearn.data.NodeType
 import com.example.timetolearn.navigation.Routes
+import com.example.timetolearn.repository.MoveTargetItem
 import com.example.timetolearn.repository.NodeItem
 import com.example.timetolearn.repository.SessionItem
 import com.example.timetolearn.viewmodel.MainViewModel
@@ -178,7 +185,23 @@ private fun GroupScreen(
     var createDialogType by remember { mutableStateOf<NodeType?>(null) }
     var editNodeId by remember { mutableStateOf<Long?>(null) }
     var deleteNodeId by remember { mutableStateOf<Long?>(null) }
+    var moveNodeId by remember { mutableStateOf<Long?>(null) }
+    var appMenuOpen by remember { mutableStateOf(false) }
     val appBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportData(uri)
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importData(uri)
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -199,6 +222,32 @@ private fun GroupScreen(
                         }
                         IconButton(onClick = { deleteNodeId = parentId }) {
                             Icon(Icons.Default.Delete, contentDescription = "Delete group")
+                        }
+                    }
+                    Box {
+                        IconButton(onClick = { appMenuOpen = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "More actions")
+                        }
+                        DropdownMenu(
+                            expanded = appMenuOpen,
+                            onDismissRequest = { appMenuOpen = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Export data") },
+                                leadingIcon = { Icon(Icons.Default.FileDownload, contentDescription = null) },
+                                onClick = {
+                                    appMenuOpen = false
+                                    exportLauncher.launch("timetolearn-export.json")
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Import data") },
+                                leadingIcon = { Icon(Icons.Default.FileUpload, contentDescription = null) },
+                                onClick = {
+                                    appMenuOpen = false
+                                    importLauncher.launch(arrayOf("application/json", "text/*"))
+                                }
+                            )
                         }
                     }
                 },
@@ -248,7 +297,8 @@ private fun GroupScreen(
                         }
                     },
                     onEdit = { editNodeId = node.id },
-                    onDelete = { deleteNodeId = node.id }
+                    onDelete = { deleteNodeId = node.id },
+                    onMove = { moveNodeId = node.id }
                 )
             }
         }
@@ -302,6 +352,25 @@ private fun GroupScreen(
             }
         )
     }
+
+    if (moveNodeId != null) {
+        val id = moveNodeId ?: 0L
+        val moveTargets by produceState(initialValue = emptyList<MoveTargetItem>(), id) {
+            value = viewModel.getMoveTargets(id)
+        }
+        val currentParentId by produceState<Long?>(initialValue = null, id) {
+            value = viewModel.getNodeParentId(id)
+        }
+        MoveNodeDialog(
+            targets = moveTargets,
+            currentParentId = currentParentId,
+            onDismiss = { moveNodeId = null },
+            onConfirm = { destinationId ->
+                viewModel.moveNode(id, destinationId)
+                moveNodeId = null
+            }
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -310,7 +379,8 @@ private fun NodeRow(
     node: NodeItem,
     onClick: () -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onMove: () -> Unit
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Card(
@@ -360,6 +430,14 @@ private fun NodeRow(
                         }
                     )
                     DropdownMenuItem(
+                        text = { Text("Move to...") },
+                        leadingIcon = { Icon(Icons.Default.Folder, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onMove()
+                        }
+                    )
+                    DropdownMenuItem(
                         text = { Text("Delete") },
                         leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
                         onClick = {
@@ -372,6 +450,52 @@ private fun NodeRow(
         }
         HorizontalDivider(color = Color(0x66FFFFFF))
     }
+}
+
+@Composable
+private fun MoveNodeDialog(
+    targets: List<MoveTargetItem>,
+    currentParentId: Long?,
+    onDismiss: () -> Unit,
+    onConfirm: (Long?) -> Unit
+) {
+    var selectedTargetId by remember(targets, currentParentId) { mutableStateOf(currentParentId) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Move to...") },
+        text = {
+            Column {
+                targets.forEach { target ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { selectedTargetId = target.id }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = selectedTargetId == target.id,
+                            onClick = { selectedTargetId = target.id }
+                        )
+                        Text(target.name)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(selectedTargetId) },
+                enabled = targets.isNotEmpty()
+            ) {
+                Text("Move")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

@@ -19,6 +19,12 @@ interface NodeDao {
     @Query("SELECT * FROM nodes ORDER BY id ASC")
     suspend fun getAll(): List<NodeEntity>
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(nodes: List<NodeEntity>)
+
+    @Query("DELETE FROM nodes")
+    suspend fun deleteAll()
+
     @Query("SELECT * FROM nodes WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): NodeEntity?
 

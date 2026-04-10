@@ -12,6 +12,11 @@ class TreeRepository(
     private val nodeDao: NodeDao,
     private val sessionDao: SessionDao
 ) {
+    sealed interface MoveNodeResult {
+        data object Success : MoveNodeResult
+        data class Failure(val message: String) : MoveNodeResult
+    }
+
     fun observeChildren(parentId: Long?): Flow<List<NodeItem>> {
         return combine(
             nodeDao.observeChildren(parentId),
@@ -75,6 +80,24 @@ class TreeRepository(
         return result
     }
 
+    private fun collectDescendantNodeIds(
+        rootNodeId: Long,
+        childrenByParent: Map<Long?, List<NodeEntity>>
+    ): Set<Long> {
+        val result = mutableSetOf<Long>()
+        val queue = ArrayDeque<Long>()
+        queue.add(rootNodeId)
+        while (queue.isNotEmpty()) {
+            val current = queue.removeFirst()
+            childrenByParent[current].orEmpty().forEach { child ->
+                if (result.add(child.id) && child.type == NodeType.GROUP) {
+                    queue.add(child.id)
+                }
+            }
+        }
+        return result
+    }
+
     suspend fun createGroup(parentId: Long?, name: String): Long {
         return nodeDao.insert(NodeEntity(parentId = parentId, name = name, type = NodeType.GROUP))
     }
@@ -91,6 +114,51 @@ class TreeRepository(
     suspend fun deleteNodeCascade(nodeId: Long) {
         val existing = nodeDao.getById(nodeId) ?: return
         nodeDao.delete(existing)
+    }
+
+    suspend fun moveNode(nodeId: Long, newParentId: Long?): MoveNodeResult {
+        val node = nodeDao.getById(nodeId) ?: return MoveNodeResult.Failure("Item no longer exists.")
+        if (node.parentId == newParentId) {
+            return MoveNodeResult.Failure("Item is already in that group.")
+        }
+
+        val destination = if (newParentId == null) {
+            null
+        } else {
+            nodeDao.getById(newParentId) ?: return MoveNodeResult.Failure("Target group no longer exists.")
+        }
+
+        if (destination != null && destination.type != NodeType.GROUP) {
+            return MoveNodeResult.Failure("Items can only be moved into groups.")
+        }
+
+        if (node.type == NodeType.GROUP && newParentId != null) {
+            val descendants = collectDescendantNodeIds(
+                rootNodeId = node.id,
+                childrenByParent = nodeDao.getAll().groupBy { it.parentId }
+            )
+            if (newParentId == node.id || descendants.contains(newParentId)) {
+                return MoveNodeResult.Failure("Cannot move a group into itself or one of its children.")
+            }
+        }
+
+        nodeDao.update(node.copy(parentId = newParentId, updatedAt = System.currentTimeMillis()))
+        return MoveNodeResult.Success
+    }
+
+    suspend fun getAllNodes(): List<NodeEntity> = nodeDao.getAll()
+
+    suspend fun getAllSessions(): List<SessionEntity> = sessionDao.getAll()
+
+    suspend fun replaceAllData(nodes: List<NodeEntity>, sessions: List<SessionEntity>) {
+        sessionDao.deleteAll()
+        nodeDao.deleteAll()
+        if (nodes.isNotEmpty()) {
+            nodeDao.insertAll(nodes)
+        }
+        if (sessions.isNotEmpty()) {
+            sessionDao.insertAll(sessions)
+        }
     }
 
     suspend fun getNode(nodeId: Long): NodeEntity? = nodeDao.getById(nodeId)
