@@ -27,6 +27,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -396,10 +398,20 @@ private fun NodeRow(
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = if (node.type == NodeType.GROUP) Icons.Default.Folder else Icons.Default.School,
-                contentDescription = null
-            )
+            Box(contentAlignment = Alignment.TopStart) {
+                Icon(
+                    imageVector = if (node.type == NodeType.GROUP) Icons.Default.Folder else Icons.Default.School,
+                    contentDescription = null
+                )
+                if (node.isDone) {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = "Done",
+                        tint = Color(0xFF90EE90),
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
             Spacer(modifier = Modifier.size(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = node.name, style = MaterialTheme.typography.titleMedium)
@@ -506,6 +518,7 @@ private fun SkillScreen(
     viewModel: MainViewModel
 ) {
     val sessions by remember(skillId) { viewModel.observeSessions(skillId) }.collectAsState(initial = emptyList())
+    val skillDone by remember(skillId) { viewModel.observeSkillDone(skillId) }.collectAsState(initial = false)
     val title by produceState(initialValue = "...", skillId) { value = viewModel.getNodeName(skillId) }
     var selectedSessionId by remember { mutableStateOf<Long?>(null) }
     var createDialogOpen by remember { mutableStateOf(false) }
@@ -523,6 +536,13 @@ private fun SkillScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { viewModel.setSkillDone(skillId, !skillDone) }) {
+                        Icon(
+                            imageVector = if (skillDone) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                            contentDescription = if (skillDone) "Mark as not done" else "Mark as done",
+                            tint = if (skillDone) Color(0xFF90EE90) else Color.White
+                        )
+                    }
                     IconButton(onClick = { createDialogOpen = true }) {
                         Icon(Icons.Default.Add, contentDescription = "Manual session")
                     }

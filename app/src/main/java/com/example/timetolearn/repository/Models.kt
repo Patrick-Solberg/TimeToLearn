@@ -7,6 +7,7 @@ data class NodeItem(
     val parentId: Long?,
     val name: String,
     val type: NodeType,
+    val isDone: Boolean,
     val minutes: Long,
     val childCount: Int
 )

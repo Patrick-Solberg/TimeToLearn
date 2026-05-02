@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface NodeDao {
-    @Query("SELECT * FROM nodes WHERE parentId IS :parentId ORDER BY type DESC, name COLLATE NOCASE")
+    @Query("SELECT * FROM nodes WHERE parentId IS :parentId ORDER BY isDone ASC, type DESC, name COLLATE NOCASE")
     fun observeChildren(parentId: Long?): Flow<List<NodeEntity>>
 
     @Query("SELECT * FROM nodes ORDER BY id ASC")

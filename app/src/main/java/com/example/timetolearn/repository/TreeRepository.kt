@@ -7,6 +7,7 @@ import com.example.timetolearn.data.SessionDao
 import com.example.timetolearn.data.SessionEntity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 
 class TreeRepository(
     private val nodeDao: NodeDao,
@@ -31,11 +32,31 @@ class TreeRepository(
                     parentId = node.parentId,
                     name = node.name,
                     type = node.type,
+                    isDone = computeNodeDone(node, childrenByParent),
                     minutes = computeNodeMinutes(node.id, node.type, childrenByParent, sessionsBySkill),
                     childCount = childrenByParent[node.id]?.size ?: 0
                 )
-            }
+            }.sortedWith(
+                compareBy<NodeItem> { it.isDone }
+                    .thenByDescending { it.type == NodeType.GROUP }
+                    .thenBy { it.name.lowercase() }
+            )
         }
+    }
+
+    private fun computeNodeDone(
+        node: NodeEntity,
+        childrenByParent: Map<Long?, List<NodeEntity>>
+    ): Boolean {
+        if (node.type == NodeType.SKILL) return node.isDone
+        val descendantSkillIds = collectDescendantSkillIds(node.id, childrenByParent)
+        if (descendantSkillIds.isEmpty()) return false
+        val skillById = childrenByParent
+            .values
+            .flatten()
+            .filter { it.type == NodeType.SKILL }
+            .associateBy { it.id }
+        return descendantSkillIds.all { skillById[it]?.isDone == true }
     }
 
     private fun computeNodeMinutes(
@@ -111,6 +132,12 @@ class TreeRepository(
         nodeDao.update(existing.copy(name = name, updatedAt = System.currentTimeMillis()))
     }
 
+    suspend fun setSkillDone(skillId: Long, isDone: Boolean) {
+        val existing = nodeDao.getById(skillId) ?: return
+        if (existing.type != NodeType.SKILL) return
+        nodeDao.update(existing.copy(isDone = isDone, updatedAt = System.currentTimeMillis()))
+    }
+
     suspend fun deleteNodeCascade(nodeId: Long) {
         val existing = nodeDao.getById(nodeId) ?: return
         nodeDao.delete(existing)
@@ -162,6 +189,10 @@ class TreeRepository(
     }
 
     suspend fun getNode(nodeId: Long): NodeEntity? = nodeDao.getById(nodeId)
+
+    fun observeNode(nodeId: Long): Flow<NodeEntity?> {
+        return nodeDao.observeAll().map { nodes -> nodes.firstOrNull { it.id == nodeId } }
+    }
 
     fun observeSessions(skillId: Long): Flow<List<SessionItem>> {
         return sessionDao.observeBySkill(skillId).combine(nodeDao.observeAll()) { sessions, _ ->

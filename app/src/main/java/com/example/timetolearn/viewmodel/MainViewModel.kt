@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -83,6 +84,12 @@ class MainViewModel(
 
     fun observeSessions(skillId: Long): Flow<List<SessionItem>> = treeRepository.observeSessions(skillId)
 
+    fun observeSkillDone(skillId: Long): Flow<Boolean> {
+        return treeRepository.observeNode(skillId).map { node ->
+            node?.isDone ?: false
+        }
+    }
+
     fun createGroup(parentId: Long?, name: String) {
         viewModelScope.launch {
             if (name.isBlank()) return@launch
@@ -101,6 +108,12 @@ class MainViewModel(
         viewModelScope.launch {
             if (name.isBlank()) return@launch
             treeRepository.renameNode(nodeId, name.trim())
+        }
+    }
+
+    fun setSkillDone(skillId: Long, isDone: Boolean) {
+        viewModelScope.launch {
+            treeRepository.setSkillDone(skillId, isDone)
         }
     }
 
